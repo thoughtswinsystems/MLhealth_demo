@@ -1,0 +1,81 @@
+name: Deploy copilot demo
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["dev"]
+    paths: ["src/**", "public/**", "package.json", "next.config.mjs", "middleware.js", "tailwind.config.ts", "tsconfig.json", "postcss.config.js", "web.config", "startup.sh", "startup.txt", "deploy.sh", ".deployment", ".github/workflows/ci-cd_amplifi-copilot.yml"]
+
+jobs:
+  build_and_deploy_job:
+    if: github.event_name == 'push' || github.event.pull_request.merged == true || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: dev
+    name: Build and Deploy to Azure Static Web Apps
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v3
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: 20.18.0
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build the app
+        env:
+          NEXT_PUBLIC_BASE_URL: "https://dev-api.dataamplifi.com/api"
+          NEXT_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com"
+          NEXT_PUBLIC_COOKIE_DOMAIN: ${{ secrets.NEXT_PUBLIC_COOKIE_DOMAIN }}
+          NEXT_PUBLIC_SARVAM_CHAT_APP_ID: ${{ secrets.NEXT_PUBLIC_SARVAM_CHAT_APP_ID }}
+          NEXT_PUBLIC_BHARATGEN_CHAT_APP_ID: ${{ secrets.NEXT_PUBLIC_BHARATGEN_CHAT_APP_ID }}
+          NEXT_PUBLIC_POSTHOG_KEY: ${{ secrets.NEXT_PUBLIC_POSTHOG_KEY }}
+        run: npm run build
+
+       # Step 5: Prepare Deployment Package
+      - name: Package Build Artifacts
+        run: |
+          mkdir deployment
+          # Copy all necessary files to deployment directory
+          cp package.json deployment/
+          cp package-lock.json deployment/
+          cp next.config.mjs deployment/
+          cp web.config deployment/
+          cp middleware.js deployment/
+          cp tailwind.config.ts deployment/
+          cp tsconfig.json deployment/
+          cp postcss.config.js deployment/
+          cp startup.sh deployment/
+          cp startup.txt deployment/
+          cp deploy.sh deployment/
+          cp .deployment deployment/
+          chmod +x deployment/startup.sh
+          chmod +x deployment/deploy.sh
+          
+          # Copy built application and source files
+          cp -R .next deployment/
+          cp -R public deployment/
+          cp -R src deployment/
+          
+          # Copy node_modules for faster deployment
+          cp -R node_modules deployment/
+
+      # Step 6: Debug - Verify Deployment Package
+      - name: Verify Deployment Package
+        working-directory: deployment
+        run: |
+          echo "=== Deployment Package Contents ==="
+          ls -la
+          echo "=== Package.json exists and is valid ==="
+          cat package.json | head -10
+          echo "=== Next.js build directory ==="
+          ls -la .next/ || echo "No .next directory found"
+
+      - name: Deploy to Azure Web App
+        uses: azure/webapps-deploy@v2
+        with:
+          app-name: mera-sahayak-demo-001
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: deployment
